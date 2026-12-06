@@ -25,6 +25,7 @@ jobs:
   # 1 skipped, 2 slow deselected), upload JUnit XML
   # --------------------------------------------------------------------------
   pytest:
+    timeout-minutes: 30
     name: pytest (Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -99,6 +100,7 @@ jobs:
   # Job 2: regression-injection meta-test (only on Python 3.11 — fast)
   # --------------------------------------------------------------------------
   meta-test:
+    timeout-minutes: 30
     name: regression-injection meta-test
     runs-on: ubuntu-latest
     needs: pytest  # only run after pytest passes (saves CI time)
@@ -155,6 +157,7 @@ jobs:
   # Job 3: validate GitHub community files
   # --------------------------------------------------------------------------
   validate-community-files:
+    timeout-minutes: 30
     name: validate community files (.github/)
     runs-on: ubuntu-latest
     steps:
@@ -210,6 +213,7 @@ jobs:
   # included in the CI artefacts.
   # --------------------------------------------------------------------------
   audit-all:
+    timeout-minutes: 30
     name: audit-all (v0.2.0 report)
     runs-on: ubuntu-latest
     env:
@@ -272,6 +276,7 @@ jobs:
   # Job 5: lint (skip if dev not installed; cheap)
   # --------------------------------------------------------------------------
   lint:
+    timeout-minutes: 30
     name: lint (pyflakes)
     runs-on: ubuntu-latest
     steps:
@@ -324,6 +329,7 @@ jobs:
   # matched exactly once, and the restore is verified against `git status`.
   # --------------------------------------------------------------------------
   mutation-control:
+    timeout-minutes: 30
     name: mutation-control (pytest + lint gates fail closed)
     runs-on: ubuntu-latest
     steps:
@@ -642,6 +648,7 @@ jobs:
           echo "mutation-control: PASS — the gates have teeth."
 
   secret-scan:
+    timeout-minutes: 30
     # Full history: a key leaked in an old commit is still a live key. The CLI is
     # used rather than gitleaks-action, which needs GITHUB_TOKEN to scan pull
     # requests and so turns every Dependabot PR red for an unrelated reason --
