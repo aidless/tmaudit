@@ -78,7 +78,7 @@ Findings by category:
 > [eval-gate docs/BENCHMARK.md](https://github.com/aidless/eval-gate/blob/main/docs/BENCHMARK.md).
 
 No install, no API key. The demo copies the sample paper to a temporary
-directory, runs the C4–C10 checks, and removes the copy:
+directory, runs the C4–C11 checks, and removes the copy:
 
 ```bash
 git clone https://github.com/aidless/tmaudit && cd tmaudit
@@ -100,9 +100,10 @@ leaves the working tree unchanged. The static excerpt above is the same audit.
 | **C8** | significance claims without a reported effect size or power analysis |
 | **C9** | figures without a caption below the graphic; `fig:` labels never referenced |
 | **C10** | no availability statement; missing seeds, hyperparameters, hardware, library versions |
+| **C11** | body/caption `from A to B` ranges that disagree (e.g. body 0.06 vs caption 0.145) |
 | **C1–C3, C6** | per-paper rulepack for five specific manuscripts: symbol definition, Bonferroni consistency, formalization, hype vocabulary |
 
-C4–C10 run on any LaTeX manuscript. C1–C3 and C6 are configuration-driven and
+C4–C11 run on any LaTeX manuscript. C1–C3 and C6 are configuration-driven and
 report **not applicable** on a paper the rulepack was not written for — that is
 stated in the output, not silently reported as a pass.
 
@@ -127,15 +128,16 @@ discover by hand before submission.
 on the LaTeX source — no API key, no network, no required dependencies
 (Python 3.9+ standard library only, or a zero-install single-file `.pyz`).
 
-**What I used.** A fixed rulepack (C1–C10) with per-paper configuration.
-C4–C10 run on any manuscript; C1–C3 and C6 are configuration-driven and
+**What I used.** A fixed rulepack (C1–C11) with per-paper configuration.
+C4–C11 run on any manuscript; C1–C3 and C6 are configuration-driven and
 report **not applicable** rather than silently passing. The whole audit
 forks an editable `verify_generic.py` into the target directory, so the
 "tool" is open source in the literal sense — you can read and edit what it
 checks.
 
-**What the numbers show.** The test suite is **264 passing + 3 skipped**
-(2026-11-01, `python -m pytest -q` from repo root). The 60-second demo on a
+**What the numbers show.** The test suite is **270 passing + 3 skipped**
+(2026-12-12, `python -m pytest -q` from repo root with dev extras and
+the example plugin installed). The 60-second demo on a
 deliberately flawed sample paper returns **6 findings (1 medium, 5 low)**
 and leaves the working tree unchanged — reproduced below with
 `bash examples/run_demo.sh`. The audit core was also run over **25 real
