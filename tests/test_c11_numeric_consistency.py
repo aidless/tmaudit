@@ -141,3 +141,84 @@ def test_c11_checks_table_captions():
 def test_c11_ignores_uncited_float():
     """A float the body never references is out of scope."""
     assert verify_TEMPLATE.check_c11_numeric_consistency(TEX_UNCITED_FLOAT) == []
+
+
+# =====================================================================
+# C11 sub-check 2: body claims vs table cells
+# =====================================================================
+
+TEX_TABLE_MISMATCH_CLAIMS = r"""
+\begin{document}
+Table~\ref{tab:main} reports the headline results. Three observations:
+
+\begin{enumerate}
+    \item All baseline template agents peak at TSR = 0.27 on the validation split.
+    \item Mean TSR on the productivity split is 0.37 for the four baseline agents and 0.45 for ChainAware.
+    \item DeepSeek-FC reaches 0.24 in-distribution but drops on other splits.
+    \item Under strict scoring ChainAware falls to 0.205 in the supplementary table.
+\end{enumerate}
+
+\begin{table}[t]
+    \begin{tabular}{lrr}
+        Agent & Val & Productivity \\
+        ReAct & 0.25 [0.22, 0.27] & 0.51 \\
+        Native FC & 0.25 [0.22, 0.27] & 0.18 \\
+        Reflexion & 0.25 [0.22, 0.27] & 0.51 \\
+        Plan-Execute & 0.25 [0.22, 0.27] & 0.10 \\
+        \textbf{ChainAware (Ours)} & \textbf{1.00} & 0.39 \\
+        DeepSeek-FC (LLM) & 0.155 [0.110, 0.205] & 0.020 \\
+    \end{tabular}
+    \caption{TSR by split.}
+    \label{tab:main}
+\end{table}
+\end{document}
+"""
+
+TEX_TABLE_MATCHING_CLAIMS = r"""
+\begin{document}
+Table~\ref{tab:main} reports the headline results. Three observations:
+
+\begin{enumerate}
+    \item All baseline template agents peak at TSR = 0.25 on the validation split.
+    \item Mean TSR on the productivity split is 0.33 for the four baseline agents and 0.39 for ChainAware.
+    \item DeepSeek-FC reaches 0.155 in-distribution but drops on other splits.
+\end{enumerate}
+
+\begin{table}[t]
+    \begin{tabular}{lrr}
+        Agent & Val & Productivity \\
+        ReAct & 0.25 [0.22, 0.27] & 0.51 \\
+        Native FC & 0.25 [0.22, 0.27] & 0.18 \\
+        Reflexion & 0.25 [0.22, 0.27] & 0.51 \\
+        Plan-Execute & 0.25 [0.22, 0.27] & 0.10 \\
+        \textbf{ChainAware (Ours)} & \textbf{1.00} & 0.39 \\
+        DeepSeek-FC (LLM) & 0.155 [0.110, 0.205] & 0.020 \\
+    \end{tabular}
+    \caption{TSR by split.}
+    \label{tab:main}
+\end{table}
+\end{document}
+"""
+
+
+def test_c11_flags_peak_mean_and_entity_table_claims():
+    findings = verify_TEMPLATE.check_c11_numeric_consistency(
+        TEX_TABLE_MISMATCH_CLAIMS)
+    msgs = "\n".join(m for _, m, _ in findings)
+    assert len(findings) == 4
+    assert all(c == 'C11' for c, _, _ in findings)
+    # peak on validation: claimed 0.27, baseline cells are all 0.25
+    assert '0.27' in msgs and '0.25' in msgs
+    # mean productivity: claimed 0.37, cells average 0.325
+    assert '0.37' in msgs and '0.325' in msgs
+    # "0.45 for ChainAware": productivity cell is 0.39
+    assert '0.45' in msgs and '0.39' in msgs
+    # DeepSeek-FC reaches 0.24: no cell in its row is 0.24
+    assert '0.24' in msgs and 'DeepSeek-FC' in msgs
+    # strict-scoring claim is attributed to another table: out of scope
+    assert '0.205' not in msgs
+
+
+def test_c11_accepts_matching_table_claims():
+    assert verify_TEMPLATE.check_c11_numeric_consistency(
+        TEX_TABLE_MATCHING_CLAIMS) == []
