@@ -49,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `claims-percent-table-no-uncertainty`) run against one real paper, every
   input pinned by SHA-256. The checks ship as an installable plugin package
   (`case-studies/arxiv-2502.14074/tmaudit_claims_plugin/`).
+- **C11 — body/caption numeric consistency.** When the body cites a
+  figure or table, the first decimal `from A to B` range in the citing
+  sentence is compared with the first such range in that float's caption.
+  A disagreement is one MED finding; tolerance is half a unit in the less
+  precise operand, so 0.30 vs 0.300 is equal but 0.06 vs 0.145 is not.
+  Motivated by AgentCompose, whose ablation body said 0.06→0.30 while the
+  caption said 0.145→0.300; that manuscript is the regression fixture.
 
 ### Fixed
 

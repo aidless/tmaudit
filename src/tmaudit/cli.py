@@ -378,7 +378,7 @@ def cmd_plugins_run(args: argparse.Namespace) -> int:
 
     # Two ways to pick the target:
     #   --paper N     : one of the built-in papers (1..5), whose
-    #                   C1..C10 config is passed to the plugin.
+    #                   C1..C11 config is passed to the plugin.
     #   --paper-dir D : an arbitrary paper directory with no
     #                   built-in config (the plugin receives {}).
     #                   This is the path for a plugin author outside

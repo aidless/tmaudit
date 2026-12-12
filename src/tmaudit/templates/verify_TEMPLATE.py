@@ -10,7 +10,7 @@ This is the GENERIC TEMPLATE. To use:
 Or, run `python gen_verify_scripts.py --paper N` from
 F:/Research/TEMPLATE/ to fork this template automatically.
 
-The ten categories of checks are:
+The eleven categories of checks are:
 
   C1  Abstract symbol definitions
       - For each entry in CHECKS_CONFIG['c1_symbols'], verify that the
@@ -58,6 +58,11 @@ The ten categories of checks are:
   C10 Reproducibility (generic, v0.3.0)
       - Availability statement, its tense, and metadata
         (hyperparameters, seeds, hardware, library versions).
+  C11 Body/caption numeric consistency (generic, v0.6.0)
+      - When the body cites a figure or table, compare the first
+        decimal "from A to B" range in the citing sentence with the
+        first such range in the float's caption. 0.30 vs 0.300 is
+        equal within tolerance; 0.06 vs 0.145 is not.
 
 Exit codes:
     0 = no HIGH-severity findings
@@ -172,6 +177,8 @@ SEVERITY = {
     # function itself emits the per-finding severity in the
     # message.
     'C10': 'LOW',
+    # C11: one MED finding per body/caption range disagreement.
+    'C11': 'MEDIUM',
 }
 
 
@@ -1125,6 +1132,127 @@ def check_c10_reproducibility(
 
 
 # ---------------------------------------------------------------------------
+# C11: Body/caption numeric consistency (added in v0.6.0)
+# ---------------------------------------------------------------------------
+#
+# The body text and the caption of the float it cites should report the
+# same numbers. AgentCompose's ablation is the motivating case: the body
+# said productivity TSR rose "from 0.06 to 0.30" while the figure caption
+# said "from 0.145 to 0.300". A reader cannot tell which baseline the
+# figure plots.
+#
+# Scope is deliberately narrow to stay low-false-positive:
+#   - only ranges anchored by "from" and closed by "to";
+#   - only decimal values (integer ranges are usually task counts);
+#   - only floats the body actually references;
+#   - tolerance = half a unit in the least precise operand, so
+#     0.30 vs 0.300 is equal but 0.06 vs 0.145 is not.
+#
+# Severity: MEDIUM (the paper reports two different numbers for one
+# quantity; only the author can say which is right).
+# ---------------------------------------------------------------------------
+
+_C11_FLOAT_RE = re.compile(
+    r'\\begin\{(figure|table)\*?\}(.*?)\\end\{\1\*?\}',
+    re.DOTALL,
+)
+_C11_LABEL_RE = re.compile(r'\\label\{((?:fig|tab):[^}]+)\}')
+_C11_REF_RE = re.compile(
+    r'\\(?:ref|autoref|cref|Cref)\{((?:fig|tab):[^}]+)\}',
+)
+# "from 0.06 (Native FC baseline) to 0.30" and "from 0.145 to 0.300".
+# The gap may not cross a sentence end (`.`/`;`) or run over 80 chars.
+_C11_RANGE_RE = re.compile(
+    r'\bfrom\s+\$?\s*(-?\d+\.\d+)\$?'
+    r'[^.;]{0,80}?'
+    r'\bto\s+\$?\s*(-?\d+\.\d+)\$?',
+    re.IGNORECASE,
+)
+
+
+def _c11_caption_text(block: str) -> str:
+    r"""Return the text of the first ``\caption{...}`` in ``block``."""
+    cap_at = block.find('\\caption')
+    if cap_at < 0:
+        return ''
+    brace_at = block.find('{', cap_at)
+    if brace_at < 0:
+        return ''
+    got = _c9_balanced_content(block, brace_at)
+    return got[0] if got is not None else ''
+
+
+def _c11_decimals(token: str) -> int:
+    return len(token.split('.', 1)[1]) if '.' in token else 0
+
+
+def _c11_close(a: str, b: str) -> bool:
+    """Compare two decimal strings within half a unit of the coarser one."""
+    tolerance = 0.5 * 10 ** (-min(_c11_decimals(a), _c11_decimals(b)))
+    return abs(float(a) - float(b)) <= tolerance
+
+
+def check_c11_numeric_consistency(tex: str) -> list[tuple[str, str, int]]:
+    r"""C11: compare body ranges with the caption of the cited float.
+
+    For each ``\ref{fig:...}`` / ``\ref{tab:...}``, take the sentence
+    containing the reference and the first decimal ``from A to B``
+    range in it, then compare against the first such range in the
+    caption. A disagreement is reported as one MED finding at the
+    reference line.
+
+    Returns a list of (category, message, line) tuples.
+    """
+    floats: dict[str, str] = {}
+    float_spans: list[tuple[int, int]] = []
+    for m in _C11_FLOAT_RE.finditer(tex):
+        float_spans.append((m.start(), m.end()))
+        label_match = _C11_LABEL_RE.search(m.group(2))
+        if label_match is None:
+            continue
+        caption = _c11_caption_text(m.group(2))
+        if caption:
+            floats[label_match.group(1)] = caption
+
+    findings: list[tuple[str, str, int]] = []
+    seen: set[tuple[str, str]] = set()
+    for ref in _C11_REF_RE.finditer(tex):
+        if any(start <= ref.start() < end for start, end in float_spans):
+            continue
+        label = ref.group(1)
+        caption = floats.get(label)
+        if not caption:
+            continue
+        sentence = _c7_extract_sentence(tex, ref.start())
+        body_ranges = _C11_RANGE_RE.findall(sentence)
+        caption_ranges = _C11_RANGE_RE.findall(caption)
+        if not body_ranges or not caption_ranges:
+            continue
+        body_pair = body_ranges[0]
+        caption_pair = caption_ranges[0]
+        key = (label, sentence.strip())
+        if key in seen:
+            continue
+        if _c11_close(body_pair[0], caption_pair[0]) and _c11_close(
+                body_pair[1], caption_pair[1]):
+            continue
+        seen.add(key)
+        line = line_of(tex, ref.start())
+        delta_start = abs(float(body_pair[0]) - float(caption_pair[0]))
+        delta_end = abs(float(body_pair[1]) - float(caption_pair[1]))
+        findings.append((
+            'C11',
+            f'MED: body says "{body_pair[0]} to {body_pair[1]}" but the '
+            f'caption of {label} says "{caption_pair[0]} to '
+            f'{caption_pair[1]}" (delta {delta_start:.3g}/{delta_end:.3g}). '
+            f'The same quantity cannot have two values; check which one '
+            f'the float actually plots.',
+            line,
+        ))
+    return findings
+
+
+# ---------------------------------------------------------------------------
 # C8: Statistical Power (added in v0.3.0)
 # ---------------------------------------------------------------------------
 #
@@ -1833,6 +1961,7 @@ def main() -> int:
     all_findings += run_check(
         'C10', check_c10_reproducibility, tex,
         CHECKS_CONFIG.get('c10_reproducibility_claims', []) or [])
+    all_findings += run_check('C11', check_c11_numeric_consistency, tex)
 
     summary = {k: 0 for k in SEVERITY}
     for cat, _, _ in all_findings:
@@ -1849,7 +1978,7 @@ def main() -> int:
         print(f'Refs:   {len(_bib_keys(bib))} entries in {bib_path.name}')
     print()
     print('Findings by category:')
-    for cat in ('C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10'):
+    for cat in ('C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11'):
         sev = SEVERITY[cat]
         n = summary[cat]
         marker = '[OK]' if n == 0 else f'[{sev}]'
