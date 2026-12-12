@@ -100,7 +100,7 @@ leaves the working tree unchanged. The static excerpt above is the same audit.
 | **C8** | significance claims without a reported effect size or power analysis |
 | **C9** | figures without a caption below the graphic; `fig:` labels never referenced |
 | **C10** | no availability statement; missing seeds, hyperparameters, hardware, library versions |
-| **C11** | body/caption `from A to B` ranges that disagree (e.g. body 0.06 vs caption 0.145) |
+| **C11** | body/caption `from A to B` ranges that disagree (e.g. body 0.06 vs caption 0.145); mean/peak/entity claims near a table ref that disagree with its cells |
 | **C1–C3, C6** | per-paper rulepack for five specific manuscripts: symbol definition, Bonferroni consistency, formalization, hype vocabulary |
 
 C4–C11 run on any LaTeX manuscript. C1–C3 and C6 are configuration-driven and
@@ -135,7 +135,7 @@ forks an editable `verify_generic.py` into the target directory, so the
 "tool" is open source in the literal sense — you can read and edit what it
 checks.
 
-**What the numbers show.** The test suite is **270 passing + 3 skipped**
+**What the numbers show.** The test suite is **272 passing + 3 skipped**
 (2026-12-12, `python -m pytest -q` from repo root with dev extras and
 the example plugin installed). The 60-second demo on a
 deliberately flawed sample paper returns **6 findings (1 medium, 5 low)**
