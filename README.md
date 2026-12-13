@@ -135,7 +135,7 @@ forks an editable `verify_generic.py` into the target directory, so the
 "tool" is open source in the literal sense — you can read and edit what it
 checks.
 
-**What the numbers show.** The test suite is **272 passing + 3 skipped**
+**What the numbers show.** The test suite is **273 passing + 3 skipped**
 (2026-12-12, `python -m pytest -q` from repo root with dev extras and
 the example plugin installed). The 60-second demo on a
 deliberately flawed sample paper returns **6 findings (1 medium, 5 low)**

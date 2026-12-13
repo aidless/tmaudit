@@ -222,3 +222,40 @@ def test_c11_flags_peak_mean_and_entity_table_claims():
 def test_c11_accepts_matching_table_claims():
     assert verify_TEMPLATE.check_c11_numeric_consistency(
         TEX_TABLE_MATCHING_CLAIMS) == []
+
+
+# =====================================================================
+# C11 sub-check 2: explicit other-table citation guard
+# =====================================================================
+
+TEX_CROSSREF_CLAIM = r"""
+\begin{document}
+Table~\ref{tab:sub} decomposes the result. DeepSeek-FC reaches 0.155
+in-distribution (Table~\ref{tab:main}) but drops afterwards.
+
+\begin{table}[t]
+    \begin{tabular}{lrr}
+        Agent & All & True substitution \\
+        DeepSeek-FC & 0.21 & 0.26 \\
+    \end{tabular}
+    \caption{Decomposition.}
+    \label{tab:sub}
+\end{table}
+
+\begin{table}[t]
+    \begin{tabular}{lrr}
+        Agent & Val & Productivity \\
+        DeepSeek-FC & 0.155 & 0.020 \\
+    \end{tabular}
+    \caption{Main results.}
+    \label{tab:main}
+\end{table}
+\end{document}
+"""
+
+
+def test_c11_entity_claim_citing_other_table_is_not_compared_here():
+    """The sentence names tab:main explicitly; comparing it against the
+    region table (tab:sub) is the checker's error, not the author's."""
+    assert verify_TEMPLATE.check_c11_numeric_consistency(
+        TEX_CROSSREF_CLAIM) == []
