@@ -1294,6 +1294,13 @@ def _c11_fmt(value: float) -> str:
     return '%g' % value
 
 
+def _c11_cites_other_float(text: str, label: str) -> bool:
+    # A claim whose sentence explicitly cites a different float
+    # (e.g. "reaches 0.155 (Table~\\ref{tab:main})") describes that
+    # table's cells, not the region table being checked here.
+    return any(g != label for g in _C11_REF_RE.findall(text))
+
+
 def _c11_table_claim_findings(tex, label, table, region, region_start, seen):
     # Compare aggregate and named-entity claims in the text following a
     # table reference with that table's cells. Claims explicitly tied
@@ -1311,6 +1318,8 @@ def _c11_table_claim_findings(tex, label, table, region, region_start, seen):
     for kind, pat, word in aggregates:
         for m in pat.finditer(region):
             clause, claim = m.group(1), m.group(2)
+            if _c11_cites_other_float(region[m.start():m.end() + 120], label):
+                continue
             col = _c11_column_index(headers, clause + region[m.end():m.end() + 40])
             if col is None or col >= len(headers):
                 continue
@@ -1378,6 +1387,11 @@ def _c11_table_claim_findings(tex, label, table, region, region_start, seen):
             prefix = region[max(0, m.start() - 160):m.start()]
             clause = prefix.rsplit('.', 1)[-1].rsplit(';', 1)[-1]
             if _C11_OTHER_REGIME_RE.search(clause):
+                continue
+            _tail = region[m.start():m.end() + 320]
+            _sent_end = re.search(r'\.(?=\s|$)', _tail)
+            vicinity = clause + (_tail[:_sent_end.start()] if _sent_end else _tail)
+            if _c11_cites_other_float(vicinity, label):
                 continue
             col = _c11_column_index(headers, region[m.start():m.end() + 40])
             if col is not None and col < len(values) and values[col] is not None:
