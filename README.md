@@ -10,6 +10,16 @@ key, no network, and no required dependencies.
 
 [![CI](https://github.com/aidless/tmaudit/actions/workflows/ci.yml/badge.svg)](https://github.com/aidless/tmaudit/actions/workflows/ci.yml)
 
+## Try the sample paper
+
+With Bash and Python 3, run the bundled auditor on a temporary copy of a deliberately flawed manuscript.
+
+```bash
+bash examples/run_demo.sh
+```
+
+The example produces six findings. Inspect the evidence beside each warning before editing your own paper.
+
 > ⬇️ Quickstart 实录（本机录制，非模拟输出）:
 
 ![quickstart demo](docs/demo.gif)
