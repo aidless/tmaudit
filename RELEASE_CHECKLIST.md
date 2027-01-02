@@ -2,7 +2,7 @@
 
 > **Status**: artifacts built and verified locally; **not uploaded**.
 > **Prepared**: 2026-10-24
-> **Supersedes**: `PYPI_PREP_v0.4.1_archive.md` (kept for the name check only).
+> **Supersedes**: `docs/history/PYPI_PREP.md` (kept for the name check only).
 Uploading to PyPI is irreversible — a version number cannot be reused or
 withdrawn. Everything below §6 has been executed. §6 needs a human decision
 and a credential, so it is deliberately left unticked.

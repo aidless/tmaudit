@@ -29,8 +29,11 @@ on:
     types: [published]
   workflow_dispatch:
 
+permissions:
+  contents: read
 jobs:
   pypi-publish:
+    timeout-minutes: 30
     name: Publish to PyPI
     runs-on: ubuntu-latest
     environment: pypi
@@ -39,10 +42,10 @@ jobs:
       id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
 
@@ -51,6 +54,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --upgrade build
 
+        if: ${{ github.event_name == 'release' && hashFiles('pyproject.toml', 'setup.py', 'setup.cfg') != '' }}
       - name: Build sdist and wheel
         run: python -m build
 
@@ -64,12 +68,13 @@ jobs:
           test -f dist/*.tar.gz
           test -f dist/*.whl
 
+        if: ${{ github.event_name == 'release' && hashFiles('pyproject.toml', 'setup.py', 'setup.cfg') != '' }}
       - name: Publish to PyPI
         # No `password:` field — uses OIDC trusted
         # publishing. The `repository_url` defaults to
         # https://upload.pypi.org/legacy/ which is the
         # production PyPI.
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         # No `with:` block. It previously held a bare `pass` under a comment, which
         # is a scalar where the schema expects a mapping -- the workflow failed to
         # parse, which is why all 18 runs of this file ended in failure regardless

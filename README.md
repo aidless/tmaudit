@@ -9,22 +9,57 @@ ceremonial citations, and significance claims with no power analysis. No API
 key, no network, and no required dependencies.
 
 [![CI](https://github.com/aidless/tmaudit/actions/workflows/ci.yml/badge.svg)](https://github.com/aidless/tmaudit/actions/workflows/ci.yml)
+
+## Try the sample paper
+
+With Bash and Python 3, run the bundled auditor on a temporary copy of a deliberately flawed manuscript.
+
+```bash
+bash examples/run_demo.sh
+```
+
+The example produces six findings. Inspect the evidence beside each warning before editing your own paper.
+
+> ⬇️ Quickstart 实录（本机录制，非模拟输出）:
+
+![quickstart demo](docs/demo.gif)
 [![PyPI](https://img.shields.io/pypi/v/tmaudit)](https://pypi.org/project/tmaudit/)
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
-![Tests](https://img.shields.io/badge/tests-391%20passing-brightgreen)
-![Meta--tests](https://img.shields.io/badge/meta--tests-14%2F14%20caught-success)
-![Categories](https://img.shields.io/badge/audit%20categories-C1..C10-blue)
-![PR%20Checks](https://img.shields.io/badge/PR%20checks-44%20checkboxes-blueviolet)
-![Issues](https://img.shields.io/badge/issues-4%20templates-blueviolet)
-![Security](https://img.shields.io/badge/security-policy%20in%20place-green)
-![Version](https://img.shields.io/badge/version-0.6.0-blue)
-![Roadmap](https://img.shields.io/badge/roadmap-through%20v0.5.0-green)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ```bash
-pipx install tmaudit
+# zero install: run the demo from a checkout
+git clone https://github.com/aidless/tmaudit && cd tmaudit
+bash examples/run_demo.sh
+
+# one command for everything this README claims (install, tests, demo, figure)
+make repro
+
+# install the current source (PyPI 0.5.1 is the previous release)
+pipx install "git+https://github.com/aidless/tmaudit.git"
 tmaudit verify --paper-dir path/to/your/paper
 ```
+
+**What it actually does on papers it was not written for.** Run over 25 real
+arXiv `cs.CL` LaTeX sources, the v0.5.0 rulepack fired on 2/25–25/25 papers per
+category; three categories fired on **0/25** because they were silently
+unconfigured — that run is what exposed the four defects fixed in v0.5.1. The
+measured fire rates are in [`figures/CORPUS.md`](figures/CORPUS.md), regenerated
+by `scripts/make_corpus_figure.py` from
+[`case-studies/arxiv-corpus/results.json`](case-studies/arxiv-corpus/results.json):
+
+![per-category fire rate on 25 real arXiv cs.CL papers](figures/corpus_fire_rates.png)
+
+Read that figure as a defect report, not a feature list: C3/C5/C8 at 0% were
+the "did not run" failure mode, and C2 at 100% is a citation-style rule that
+every paper in the corpus tripped.
+
+`pipx install tmaudit` still gives the 0.5.1 PyPI release; the repository is
+a 0.6.0 candidate. Use the git URL above for the current source.
+
+`verify` writes a forked `verify_generic.py` into the paper directory so you
+can inspect or edit the rulepack. The demo runs on a temporary copy, so the
+checkout stays clean. `--dry-run` shows the write plan without running the audit.
 
 Excerpt of real output from a deliberately flawed sample manuscript
 ([`examples/sample-paper/`](examples/sample-paper/)):
@@ -43,6 +78,27 @@ Findings by category:
     \section{...Availability...}, no GitHub/GitLab/Zenodo URL, and no
     "code is available" phrase). Reviewer §5 #10.
 ```
+
+## 60-second demo
+
+> Pipeline context: tmaudit is the reviewer pre-check layer of the three-layer
+> eval pipeline ([eval-sandbox](https://github.com/aidless/eval-sandbox) →
+> [eval-gate](https://github.com/aidless/eval-gate) → rubric). The verdict layer's
+> frozen demo suite is benchmark-verified:
+> [eval-gate docs/BENCHMARK.md](https://github.com/aidless/eval-gate/blob/main/docs/BENCHMARK.md).
+
+No install, no API key. The demo copies the sample paper to a temporary
+directory, runs the C4–C11 checks, and removes the copy:
+
+```bash
+git clone https://github.com/aidless/tmaudit && cd tmaudit
+bash examples/run_demo.sh
+```
+
+![tmaudit terminal demo](docs/assets/demo.gif)
+
+That run produces **6 findings** (1 medium, 5 low) in about 0.2 seconds and
+leaves the working tree unchanged. The static excerpt above is the same audit.
 
 ## Four ways to use it
 
@@ -85,11 +141,11 @@ observed (e.g. C1 on a paper with no abstract).
 
 ```bash
 # on any machine with Python 3.9+
-python tmaudit.pyz list
-python tmaudit.pyz verify --paper 1
-python tmaudit.pyz compile --paper 5
-python tmaudit.pyz fix-unicode --paper 1
-python tmaudit.pyz audit-all
+python dist/tmaudit.pyz list
+python dist/tmaudit.pyz verify --paper 1
+python dist/tmaudit.pyz compile --paper 5
+python dist/tmaudit.pyz fix-unicode --paper 1
+python dist/tmaudit.pyz audit-all
 ```
 
 The `.pyz` is a self-extracting Python zip archive; the user does not
@@ -148,9 +204,10 @@ Releases. This is the quickest form for someone who just wants the CLI.
 | **C8** | significance claims without a reported effect size or power analysis |
 | **C9** | figures without a caption below the graphic; `fig:` labels never referenced |
 | **C10** | no availability statement; missing seeds, hyperparameters, hardware, library versions |
+| **C11** | body/caption `from A to B` ranges that disagree (e.g. body 0.06 vs caption 0.145); mean/peak/entity claims near a table ref that disagree with its cells |
 | **C1–C3, C6** | per-paper rulepack for five specific manuscripts: symbol definition, Bonferroni consistency, formalization, hype vocabulary |
 
-C4–C10 run on any LaTeX manuscript. C1–C3 and C6 are configuration-driven and
+C4–C11 run on any LaTeX manuscript. C1–C3 and C6 are configuration-driven and
 report **not applicable** on a paper the rulepack was not written for — that is
 stated in the output, not silently reported as a pass.
 
@@ -161,6 +218,97 @@ completeness against a fixed rulepack, and it tells you when a category did not
 run. For checks the generic categories do not cover, write a plugin
 ([`docs/PLUGINS.md`](docs/PLUGINS.md)) — the contract is a function that
 receives the paper root and returns `Finding` objects.
+
+## What tmaudit proves (and what it does not)
+
+**Problem this tool addresses.** The most common — and most avoidable —
+reviewer complaints on ML submissions are reporting defects: a missing
+code/data availability statement, unreported seeds and hyperparameters, a
+figure defined but never referenced, ceremonial citations, significance
+claims with no power analysis. These are cheap to fix but expensive to
+discover by hand before submission.
+
+**Why it matters.** tmaudit catches them *before* you submit, automatically,
+on the LaTeX source — no API key, no network, no required dependencies
+(Python 3.9+ standard library only, or a zero-install single-file `.pyz`).
+
+**What I used.** A fixed rulepack (C1–C11) with per-paper configuration.
+C4–C11 run on any manuscript; C1–C3 and C6 are configuration-driven and
+report **not applicable** rather than silently passing. The whole audit
+forks an editable `verify_generic.py` into the target directory, so the
+"tool" is open source in the literal sense — you can read and edit what it
+checks.
+
+**What the numbers show.** The test suite is **273 passing + 3 skipped**
+(2026-12-12, `python -m pytest -q` from repo root with dev extras and
+the example plugin installed). The 60-second demo on a
+deliberately flawed sample paper returns **6 findings (1 medium, 5 low)**
+and leaves the working tree unchanged — reproduced below with
+`bash examples/run_demo.sh`. The audit core was also run over **25 real
+arXiv `cs.CL` LaTeX sources**; it found 4 defects in the tool itself
+(a config leak, "clean" meaning "did not run", a `KeyError`, and a BibTeX
+pattern bug), **all four fixed in v0.5.1** with regression tests
+([`case-studies/arxiv-corpus/`](case-studies/arxiv-corpus/README.md)).
+
+**What tmaudit does NOT prove.**
+- It is **not a reviewer and judges no novelty** — it checks reporting
+  completeness against a fixed rulepack, not whether the science is right.
+- A category reporting zero findings **is not a pass** unless it *ran*:
+  configuration-driven categories that did not run print
+  `[not applicable: no per-paper config]` instead of silently passing.
+- The 25-paper self-audit **does not establish** that the rulepack generalizes
+  to all of `cs.CL` — it is a corpus probe, not a proof (see the case-study
+  README for what the numbers do and do not establish).
+- The demo's 6 findings describe a **deliberately flawed sample**, not a
+  claim about real manuscripts.
+
+## Related work and how tmaudit compares
+
+tmaudit sits in the reporting-completeness slice of ML paper tooling, and its
+approach is deliberately different from the three alternatives a reader is most
+likely to reach for:
+
+| Approach | What it does | Where tmaudit differs |
+|---|---|---|
+| **Manual self-review** | The author reads the manuscript for missing availability statements, unreported seeds, uncited figures. | Costly, non-repeatable, and exactly the "cheap to fix, expensive to discover by hand" gap tmaudit targets. tmaudit runs the same checks every time from a fixed rulepack. |
+| **LaTeX static linters** (e.g. `chktex`-class tools) | Flag typographic/lexical issues in the `.tex` source. | Focus on typesetting, not *reporting completeness*: whether a code/data statement exists, whether a figure label is referenced, whether a significance claim has a power analysis. tmaudit's C5/C8/C9/C10 target those, and are orthogonal to typography. |
+| **Peer review** | A human referee judges novelty and correctness. | tmaudit **is not a reviewer and judges no novelty** — it checks reporting completeness against a fixed rulepack, and tells you when a category did not run. |
+
+The design choice that separates it from a "linter" framing: tmaudit is
+**configuration-driven** — C1–C3 and C6 are a per-paper rulepack, and a category
+with no configuration reports **not applicable** rather than silently passing.
+That fail-closed reporting is what lets a reader trust a "zero findings" line,
+because it is only printed after a category actually ran.
+
+The closest published analogue in scope is the corpus of ML *checklist* and
+*reproducibility-standards* work (the reporting standards that reviewers cite in
+the C8/C10 categories). tmaudit's contribution relative to that is **not** a new
+standard — it is a **zero-dependency, open-source, per-paper-configurable
+automation** of the checks those standards already name, over the LaTeX source a
+submission actually ships.
+
+## Install
+
+```bash
+pipx install tmaudit                 # or: pip install tmaudit
+```
+
+Zero-install single file (Python 3.9+, standard library only):
+
+```bash
+python dist/tmaudit.pyz verify --paper-dir path/to/your/paper
+```
+
+From source, including the example plugin that the test suite expects:
+
+```bash
+git clone https://github.com/aidless/tmaudit
+cd tmaudit
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pip install -e ./tmaudit_example_plugin
+python -m pytest -q
+```
 
 ## Try it on the sample, no paper needed
 
@@ -267,7 +415,9 @@ defects replay: [`case-studies/arxiv-corpus/`](case-studies/arxiv-corpus/README.
 has the coverage matrix, the method, and what the numbers do **not**
 establish.
 
-### Round two (v0.6.0): the same corpus through `--target`
+### Archived candidate report for `--target`
+
+The figures below were reported on the development branch. The external corpus is optional and is not bundled with this checkout. The offline unit suite alone cannot reproduce these counts.
 
 The v0.5.0 round ran through `PAPER_CONFIGS`, i.e. with configs the author
 had written. The honest follow-up is to run the *external* path — the one a
@@ -336,8 +486,8 @@ Paper 3, Paper 4 (was placeholder in v0.1.1). All 5 papers
 (reproducibility). Empty list = opt-out (with graceful degradation
 in C9 and C10).
 
-See [`RELEASE_NOTES_v0.3.0.md`](./RELEASE_NOTES_v0.3.0.md) for the
-full release notes and [`engineering_notes_verify_template.md`](./engineering_notes_verify_template.md)
+See [`docs/history/releases/RELEASE_NOTES_v0.3.0.md`](./docs/history/releases/RELEASE_NOTES_v0.3.0.md) for the
+full release notes and [`docs/history/engineering_notes_verify_template.md`](./docs/history/engineering_notes_verify_template.md)
 §12 (C8+C10) and §13 (C9) for the design rationale.
 
 ## CLI reference
@@ -358,7 +508,7 @@ default paper directory.
 ## The standard 3-step protocol for any new paper
 
 ```powershell
-cd F:\Research\PAPER<N>_CONSOLIDATED
+cd path\to\PAPER<N>_CONSOLIDATED
 
 # 1. audit
 tmaudit verify --paper N
@@ -376,24 +526,30 @@ tmaudit compile --paper N
 ```
 TEMPLATE/
 ├── pyproject.toml                            # build config
-├── tmaudit.pyz                               # single-file distribution (64 KB)
+├── dist/tmaudit.pyz                          # single-file distribution (≈68 KB)
 ├── README.md                                 # this file
-├── engineering_notes_verify_template.md      # 6-bug engineering diary
-├── _setup_pkg.py                             # one-time: copy templates into src/
+├── CHANGELOG.md / PREREG.md / ROADMAP.md     # release + preregistration + roadmap
+├── docs/
+│   ├── history/engineering_notes_verify_template.md  # 14-bug engineering diary
+│   ├── history/act_summary.md                # simulation transcript
+│   ├── history/releases/                     # archived release notes
+│   └── PLUGINS.md                            # plugin API guide
 ├── _build_pyz.py                             # rebuild tmaudit.pyz after any src/ change
-├── _compile_appendix.py                      # LaTeX compile for the appendix
-├── _regen_appendix.py                        # regenerate appendix_engineering.tex
-├── _status.py                                # TEMPLATE/ state summary
+├── _check_all_regressions.py                 # inject 16 bugs, assert the tests catch them
+├── _check_pyz_fresh.py                       # pyz still matches src/
+├── _check_yaml.py / _check_github_templates.py
 └── src/
     └── tmaudit/                              # the actual package
         ├── __init__.py
         ├── __main__.py                       # `python -m tmaudit`
         ├── cli.py                            # argparse CLI
         ├── forge.py                          # template-substitution engine
+        ├── cache.py / report.py / plugins.py / llm_fallback.py
+        ├── detector_config/                  # detector thresholds (YAML)
         ├── templates/
         │   ├── __init__.py
-        │   ├── verify_TEMPLATE.py            # ≈ 22 KB, ~400 lines
-        │   ├── compile_check_TEMPLATE.py     # ≈ 4.5 KB
+        │   ├── verify_TEMPLATE.py            # ≈ 77 KB, ~1.9k lines
+        │   ├── compile_check_TEMPLATE.py     # ≈ 5.5 KB
         │   └── fix_abstract_unicode_TEMPLATE.py  # ≈ 5 KB
         └── configs/
             ├── __init__.py                   # re-exports
@@ -427,11 +583,11 @@ tmaudit verify --paper 6   # fork + run; will report any HIGH-severity
 ```bash
 # On the source machine:
 python _build_pyz.py
-# -> tmaudit.pyz (64 KB)
+# -> dist/tmaudit.pyz (≈68 KB)
 
 # Copy tmaudit.pyz to a fresh machine with no Python packages installed
 # (only a base Python 3.9+ interpreter):
-scp tmaudit.pyz other-host:/tmp/
+scp dist/tmaudit.pyz other-host:/tmp/
 ssh other-host 'python /tmp/tmaudit.pyz list'
 # -> should print the same 5-paper table
 ```
@@ -441,9 +597,9 @@ library). It works on Linux, macOS, and Windows alike.
 
 ## Bug history
 
-The **twelve historical bugs** encountered while building this
+The **fourteen historical bugs** encountered while building this
 package are documented in
-[`engineering_notes_verify_template.md`](./engineering_notes_verify_template.md).
+[`docs/history/engineering_notes_verify_template.md`](./docs/history/engineering_notes_verify_template.md).
 Each bug has a dedicated regression test in
 `tests/test_forge_happy.py`, `tests/test_bug5_unit.py`,
 `tests/test_c6_threshold.py`, `tests/test_c7_citation_context.py`,
@@ -469,7 +625,7 @@ It consists of **seven** jobs:
 
 1. **pytest** (matrix: Python 3.9, 3.10, 3.11, 3.12, 3.13 on
    `ubuntu-latest` — every version `requires-python >=3.9` claims)
-   — runs the **246-test** suite and uploads JUnit XML artifacts.
+   — runs the **267-test** suite (2 slow tests deselected, so 264 passed + 1 skipped per run) and uploads JUnit XML artifacts.
 2. **meta-test** (Python 3.11) — runs `_check_all_regressions.py`
    to verify that each of the **14 regression tests** actually catches
    its target bug, then runs `_check_pyz_fresh.py` to confirm the
@@ -502,17 +658,17 @@ pytest
 python _check_all_regressions.py
 python _check_pyz_fresh.py
 python _build_pyz.py
-python tmaudit.pyz list
+python dist/tmaudit.pyz list
 python -m pyflakes src/tmaudit/ tests/
 ```
 
-`pytest` runs the full suite: **246 passed, 3 skipped** on a machine
+`pytest` runs the full suite: **264 passed, 3 skipped** on a machine
 without the research tree — the two `@pytest.mark.slow` end-to-end audit
 tests require the real `PAPER<N>_CONSOLIDATED` papers and auto-skip when
 the directory is absent (point `TMAUDIT_RESEARCH_DIR` at the tree to run
 them). **Scope note:** CI runs `pytest -m "not slow"`, which deselects
-those two and reports **246 passed, 1 skipped, 2 deselected** — both
-lines above are the same 249 collected tests, differing only in the two
+those two and reports **264 passed, 1 skipped, 2 deselected** — both
+lines above are the same 267 collected tests, differing only in the two
 deselected slow tests.
 
 ### Local CI simulation (`act` / `_act_*`)
@@ -562,13 +718,13 @@ we have already executed successfully on the host:
 |---|---|
 | `python -m pip install -e .` | tmaudit installed ✅ |
 | `python -m pip install pytest scipy` | deps installed ✅ |
-| `python -m pytest -m "not slow"` | **246 passed, 1 skipped in ~5s** ✅ |
+| `python -m pytest -m "not slow"` | **264 passed, 1 skipped, 2 deselected in ~5s** ✅ |
 | `python _check_all_regressions.py` | **14/14 bugs caught** ✅ |
 | `python _check_github_templates.py` | **44/44 OK** ✅ |
 | `python -m src.tmaudit audit-all ...` | audit-report.md generated ✅ |
 | `python -m src.tmaudit audit-all ...` | report uploaded as artefact ✅ |
 | `python _build_pyz.py` | tmaudit.pyz built ✅ |
-| `python tmaudit.pyz list` | 5 papers listed ✅ |
+| `python dist/tmaudit.pyz list` | 5 papers listed ✅ |
 | `python -m pyflakes src/tmaudit/ tests/` | 0 errors ✅ |
 
 ### What `_act_*` cannot simulate
@@ -599,4 +755,4 @@ before pushing).
 
 For the full simulation transcript (including the 5 sandbox
 issues encountered and how they were worked around), see
-[`act_summary.md`](./act_summary.md).
+[`docs/history/act_summary.md`](./docs/history/act_summary.md).

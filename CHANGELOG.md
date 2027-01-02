@@ -4,7 +4,7 @@ All notable changes to `tmaudit` are documented here.
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [v0.6.0] — 2026-10-24
+## [v0.6.0] — Unreleased
 
 ### Added — `admission`: statistical certificates for self-evolving harness claims
 
@@ -206,6 +206,19 @@ citing paper resolves a bibliography. Marked `slow`.
   `claims-percent-table-no-uncertainty`) run against one real paper, every
   input pinned by SHA-256. The checks ship as an installable plugin package
   (`case-studies/arxiv-2502.14074/tmaudit_claims_plugin/`).
+- **C11 — body/caption numeric consistency.** When the body cites a
+  figure or table, the first decimal `from A to B` range in the citing
+  sentence is compared with the first such range in that float's caption.
+  A disagreement is one MED finding; tolerance is half a unit in the less
+  precise operand, so 0.30 vs 0.300 is equal but 0.06 vs 0.145 is not.
+  Motivated by AgentCompose, whose ablation body said 0.06→0.30 while the
+  caption said 0.145→0.300; that manuscript is the regression fixture.
+- **C11 sub-check 2 — body claims vs table cells.** In the text after a
+  table reference, `mean`/`peak` claims are recomputed from the baseline
+  cells of the named column, and `<Entity> reaches/scores …` claims are
+  compared with that row. AgentCompose yields four more findings
+  (peak 0.27 vs 0.25, mean 0.37 vs 0.325, ChainAware 0.45 vs 0.39,
+  DeepSeek-FC 0.24 vs its row); 25 other local manuscripts yield none.
 
 ### Fixed
 

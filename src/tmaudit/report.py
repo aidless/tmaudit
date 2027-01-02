@@ -105,6 +105,7 @@ SEVERITY_MAP = {
     'C8': 'MEDIUM',
     'C9': 'MEDIUM',
     'C10': 'LOW',
+    'C11': 'MEDIUM',
 }
 
 

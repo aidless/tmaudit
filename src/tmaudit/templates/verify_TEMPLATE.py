@@ -10,7 +10,7 @@ This is the GENERIC TEMPLATE. To use:
 Or, run `python gen_verify_scripts.py --paper N` from
 F:/Research/TEMPLATE/ to fork this template automatically.
 
-The ten categories of checks are:
+The eleven categories of checks are:
 
   C1  Abstract symbol definitions
       - For each entry in CHECKS_CONFIG['c1_symbols'], verify that the
@@ -58,6 +58,11 @@ The ten categories of checks are:
   C10 Reproducibility (generic, v0.3.0)
       - Availability statement, its tense, and metadata
         (hyperparameters, seeds, hardware, library versions).
+  C11 Body/caption numeric consistency (generic, v0.6.0)
+      - When the body cites a figure or table, compare the first
+        decimal "from A to B" range in the citing sentence with the
+        first such range in the float's caption. 0.30 vs 0.300 is
+        equal within tolerance; 0.06 vs 0.145 is not.
 
 Exit codes:
     0 = no HIGH-severity findings
@@ -172,6 +177,8 @@ SEVERITY = {
     # function itself emits the per-finding severity in the
     # message.
     'C10': 'LOW',
+    # C11: one MED finding per body/caption range disagreement.
+    'C11': 'MEDIUM',
 }
 
 
@@ -1134,6 +1141,372 @@ def check_c10_reproducibility(
 
 
 # ---------------------------------------------------------------------------
+# C11: Body/caption numeric consistency (added in v0.6.0)
+# ---------------------------------------------------------------------------
+#
+# The body text and the caption of the float it cites should report the
+# same numbers. AgentCompose's ablation is the motivating case: the body
+# said productivity TSR rose "from 0.06 to 0.30" while the figure caption
+# said "from 0.145 to 0.300". A reader cannot tell which baseline the
+# figure plots.
+#
+# Scope is deliberately narrow to stay low-false-positive:
+#   - only ranges anchored by "from" and closed by "to";
+#   - only decimal values (integer ranges are usually task counts);
+#   - only floats the body actually references;
+#   - tolerance = half a unit in the least precise operand, so
+#     0.30 vs 0.300 is equal but 0.06 vs 0.145 is not.
+#   - Sub-check 2 also compares aggregate (mean/peak) and
+#     named-entity claims in the text following a table reference
+#     against that table's cells, e.g. "peak at TSR = 0.27 on the
+#     validation split" when every baseline Val cell is 0.25.
+#
+# Severity: MEDIUM (the paper reports two different numbers for one
+# quantity; only the author can say which is right).
+# ---------------------------------------------------------------------------
+
+_C11_FLOAT_RE = re.compile(
+    r'\\begin\{(figure|table)\*?\}(.*?)\\end\{\1\*?\}',
+    re.DOTALL,
+)
+_C11_LABEL_RE = re.compile(r'\\label\{((?:fig|tab):[^}]+)\}')
+_C11_REF_RE = re.compile(
+    r'\\(?:ref|autoref|cref|Cref)\{((?:fig|tab):[^}]+)\}',
+)
+# "from 0.06 (Native FC baseline) to 0.30" and "from 0.145 to 0.300".
+# The gap may not cross a sentence end (`.`/`;`) or run over 80 chars.
+_C11_RANGE_RE = re.compile(
+    r'\bfrom\s+\$?\s*(-?\d+\.\d+)\$?'
+    r'[^.;]{0,80}?'
+    r'\bto\s+\$?\s*(-?\d+\.\d+)\$?',
+    re.IGNORECASE,
+)
+
+
+def _c11_caption_text(block: str) -> str:
+    r"""Return the text of the first ``\caption{...}`` in ``block``."""
+    cap_at = block.find('\\caption')
+    if cap_at < 0:
+        return ''
+    brace_at = block.find('{', cap_at)
+    if brace_at < 0:
+        return ''
+    got = _c9_balanced_content(block, brace_at)
+    return got[0] if got is not None else ''
+
+
+def _c11_decimals(token: str) -> int:
+    return len(token.split('.', 1)[1]) if '.' in token else 0
+
+
+def _c11_close(a: str, b: str) -> bool:
+    """Compare two decimal strings within half a unit of the coarser one."""
+    tolerance = 0.5 * 10 ** (-min(_c11_decimals(a), _c11_decimals(b)))
+    return abs(float(a) - float(b)) <= tolerance
+
+_C11_DECIMAL_RE = re.compile(r'-?\d+\.\d+')
+_C11_TAG_RE = re.compile(r'\\(?:textbf|mathbf|textit|emph|textsc)\{([^{}]*)\}')
+_C11_MEAN_RE = re.compile(r'\b(?:mean|average)\b([^.;]{0,100}?)(\d+\.\d+)', re.IGNORECASE)
+_C11_PEAK_RE = re.compile(r'\b(?:peak|maximum|max)\b([^.;]{0,100}?)(\d+\.\d+)', re.IGNORECASE)
+_C11_FOR_ENTITY_RE = re.compile(r'(\d+\.\d+)\s+for\s+([A-Z][A-Za-z-]*)')
+_C11_ENTITY_VERB = (
+    r'(?:reaches|reached|scores|scored|achieves|achieved|'
+    r'drops to|falls to|dropped to|fell to)'
+)
+_C11_OTHER_REGIME_RE = re.compile(
+    r'strict scoring|supplementary|appendix|alternative (?:scoring|evaluation)',
+    re.IGNORECASE,
+)
+
+
+def _c11_clean_cell(cell: str) -> str:
+    s = cell
+    while True:
+        cleaned = _C11_TAG_RE.sub(r'\1', s)
+        if cleaned == s:
+            break
+        s = cleaned
+    s = s.replace('$', '').replace('{', '').replace('}', '')
+    return re.sub(r'\s+', ' ', s).strip()
+
+
+def _c11_parse_table(block: str):
+    # Return {'headers': [...], 'rows': [(label, [value-or-None, ...]), ...]}
+    # or None when the block has no usable tabular. A cell value is the
+    # first decimal in the cell, so "0.25 [0.22, 0.27]" yields 0.25.
+    m = re.search(
+        r'\\begin\{tabular\}(?:\[[^\]]*\])?\{[^}]*\}(.*?)\\end\{tabular\}',
+        block, re.DOTALL,
+    )
+    if m is None:
+        return None
+    headers = None
+    rows = []
+    for raw_row in re.split(r'\\\\', m.group(1)):
+        if '&' not in raw_row:
+            continue
+        cells = raw_row.split('&')
+        if headers is None:
+            cleaned = [_c11_clean_cell(c) for c in cells]
+            if any(_C11_DECIMAL_RE.search(c) for c in cleaned[1:]):
+                continue
+            headers = cleaned[1:]
+            continue
+        label = _c11_clean_cell(cells[0])
+        if not label or label.lower() in ('agent', 'condition', 'group', 'model'):
+            continue
+        values = []
+        for cell in cells[1:]:
+            vm = _C11_DECIMAL_RE.search(cell)
+            values.append(float(vm.group(0)) if vm else None)
+        if any(v is not None for v in values):
+            rows.append((label, values))
+    if headers is None or not rows:
+        return None
+    return {'headers': headers, 'rows': rows}
+
+
+def _c11_column_index(headers: list, text: str):
+    # Header "Val" matches the word "validation" (prefix), header
+    # "Productivity" matches the word "productivity".
+    words = re.findall(r'[a-z]+', text.lower())
+    for idx, header in enumerate(headers):
+        for tok in re.findall(r'[a-z]+', header.lower()):
+            if len(tok) >= 3 and any(w == tok or w.startswith(tok) for w in words):
+                return idx
+    return None
+
+
+def _c11_baseline_rows(rows: list) -> list:
+    base = [
+        r for r in rows
+        if 'ours' not in r[0].lower() and '(llm)' not in r[0].lower()
+    ]
+    return base if len(base) >= 2 else rows
+
+
+def _c11_value_close(claim_token: str, value: float) -> bool:
+    tolerance = 0.5 * 10 ** (-_c11_decimals(claim_token)) + 1e-9
+    return abs(float(claim_token) - value) <= tolerance
+
+
+def _c11_row_for_entity(rows: list, entity: str):
+    target = entity.strip().lower()
+    for label, values in rows:
+        head = label.split('(')[0].strip().lower()
+        if head == target:
+            return label, values
+    return None
+
+
+def _c11_fmt(value: float) -> str:
+    return '%g' % value
+
+
+def _c11_cites_other_float(text: str, label: str) -> bool:
+    # A claim whose sentence explicitly cites a different float
+    # (e.g. "reaches 0.155 (Table~\\ref{tab:main})") describes that
+    # table's cells, not the region table being checked here.
+    return any(g != label for g in _C11_REF_RE.findall(text))
+
+
+def _c11_table_claim_findings(tex, label, table, region, region_start, seen):
+    # Compare aggregate and named-entity claims in the text following a
+    # table reference with that table's cells. Claims explicitly tied
+    # to another scoring regime ("under strict scoring ...") are skipped:
+    # they describe a different table, not this one.
+    findings = []
+    headers = table['headers']
+    rows = table['rows']
+    baseline = _c11_baseline_rows(rows)
+
+    aggregates = (
+        ('mean', _C11_MEAN_RE, 'mean'),
+        ('peak', _C11_PEAK_RE, 'peak'),
+    )
+    for kind, pat, word in aggregates:
+        for m in pat.finditer(region):
+            clause, claim = m.group(1), m.group(2)
+            if _c11_cites_other_float(region[m.start():m.end() + 120], label):
+                continue
+            col = _c11_column_index(headers, clause + region[m.end():m.end() + 40])
+            if col is None or col >= len(headers):
+                continue
+            vals = [
+                values[col] for _, values in baseline
+                if col < len(values) and values[col] is not None
+            ]
+            if kind == 'mean' and len(vals) < 2:
+                continue
+            if kind == 'peak' and not vals:
+                continue
+            computed = sum(vals) / len(vals) if kind == 'mean' else max(vals)
+            col_name = headers[col]
+            key = (label, kind, claim, col)
+            if key not in seen and not _c11_value_close(claim, computed):
+                seen.add(key)
+                findings.append((
+                    'C11',
+                    f'MED: body says {word} {claim} for the {col_name} '
+                    f'column of {label}, but the baseline cells give '
+                    f'{_c11_fmt(computed)}. Check which number the table '
+                    f'actually reports.',
+                    line_of(tex, region_start + m.start()),
+                ))
+            if kind != 'mean':
+                continue
+            tail = region[m.end():m.end() + 120]
+            for em in _C11_FOR_ENTITY_RE.finditer(tail):
+                eclaim, ename = em.group(1), em.group(2)
+                found = _c11_row_for_entity(rows, ename)
+                if found is None:
+                    continue
+                row_label, values = found
+                if col >= len(values) or values[col] is None:
+                    continue
+                ekey = (label, 'for', eclaim, ename.lower(), col)
+                if ekey in seen or _c11_value_close(eclaim, values[col]):
+                    continue
+                seen.add(ekey)
+                findings.append((
+                    'C11',
+                    f'MED: body says {_c11_clean_cell(ename)} is {eclaim} '
+                    f'for the {col_name} column of {label}, but its cell '
+                    f'is {_c11_fmt(values[col])} (row "{row_label}").',
+                    line_of(tex, region_start + m.end() + em.start()),
+                ))
+
+    heads = sorted(
+        {label_text.split('(')[0].strip() for label_text, _ in rows if label_text.split('(')[0].strip()},
+        key=len, reverse=True,
+    )
+    if heads:
+        entity_pat = re.compile(
+            r'\b(' + '|'.join(re.escape(h) for h in heads) + r')\s+'
+            + _C11_ENTITY_VERB
+            + r'\s+(?:TSR\s*=\s*)?\$?(\d+\.\d+)',
+            re.IGNORECASE,
+        )
+        for m in entity_pat.finditer(region):
+            entity_token, claim = m.group(1), m.group(2)
+            found = _c11_row_for_entity(rows, entity_token)
+            if found is None:
+                continue
+            row_label, values = found
+            prefix = region[max(0, m.start() - 160):m.start()]
+            clause = prefix.rsplit('.', 1)[-1].rsplit(';', 1)[-1]
+            if _C11_OTHER_REGIME_RE.search(clause):
+                continue
+            _tail = region[m.start():m.end() + 320]
+            _sent_end = re.search(r'\.(?=\s|$)', _tail)
+            vicinity = clause + (_tail[:_sent_end.start()] if _sent_end else _tail)
+            if _c11_cites_other_float(vicinity, label):
+                continue
+            col = _c11_column_index(headers, region[m.start():m.end() + 40])
+            if col is not None and col < len(values) and values[col] is not None:
+                candidates = [values[col]]
+            else:
+                candidates = [v for v in values if v is not None]
+            if any(_c11_value_close(claim, v) for v in candidates):
+                continue
+            key = (label, 'entity', entity_token.lower(), claim)
+            if key in seen:
+                continue
+            seen.add(key)
+            shown = '/'.join(_c11_fmt(v) for v in candidates)
+            findings.append((
+                'C11',
+                f'MED: body says {entity_token} reaches {claim}, but row '
+                f'"{row_label}" in {label} has {shown}. The same quantity '
+                f'cannot have two values.',
+                line_of(tex, region_start + m.start()),
+            ))
+    return findings
+
+
+def check_c11_numeric_consistency(tex: str) -> list[tuple[str, str, int]]:
+    r"""C11: compare body ranges with the caption of the cited float.
+
+    For each ``\ref{fig:...}`` / ``\ref{tab:...}``, take the sentence
+    containing the reference and the first decimal ``from A to B``
+    range in it, then compare against the first such range in the
+    caption. A disagreement is reported as one MED finding at the
+    reference line.
+
+    Returns a list of (category, message, line) tuples.
+    """
+    floats: dict[str, str] = {}
+    table_blocks: dict[str, str] = {}
+    float_spans: list[tuple[int, int]] = []
+    for m in _C11_FLOAT_RE.finditer(tex):
+        float_spans.append((m.start(), m.end()))
+        label_match = _C11_LABEL_RE.search(m.group(2))
+        if label_match is None:
+            continue
+        caption = _c11_caption_text(m.group(2))
+        if caption:
+            floats[label_match.group(1)] = caption
+        if m.group(1) == 'table':
+            table_blocks[label_match.group(1)] = m.group(2)
+
+    findings: list[tuple[str, str, int]] = []
+    seen: set[tuple[str, str]] = set()
+    for ref in _C11_REF_RE.finditer(tex):
+        if any(start <= ref.start() < end for start, end in float_spans):
+            continue
+        label = ref.group(1)
+        caption = floats.get(label)
+        if not caption:
+            continue
+        sentence = _c7_extract_sentence(tex, ref.start())
+        body_ranges = _C11_RANGE_RE.findall(sentence)
+        caption_ranges = _C11_RANGE_RE.findall(caption)
+        if not body_ranges or not caption_ranges:
+            continue
+        body_pair = body_ranges[0]
+        caption_pair = caption_ranges[0]
+        key = (label, sentence.strip())
+        if key in seen:
+            continue
+        if _c11_close(body_pair[0], caption_pair[0]) and _c11_close(
+                body_pair[1], caption_pair[1]):
+            continue
+        seen.add(key)
+        line = line_of(tex, ref.start())
+        delta_start = abs(float(body_pair[0]) - float(caption_pair[0]))
+        delta_end = abs(float(body_pair[1]) - float(caption_pair[1]))
+        findings.append((
+            'C11',
+            f'MED: body says "{body_pair[0]} to {body_pair[1]}" but the '
+            f'caption of {label} says "{caption_pair[0]} to '
+            f'{caption_pair[1]}" (delta {delta_start:.3g}/{delta_end:.3g}). '
+            f'The same quantity cannot have two values; check which one '
+            f'the float actually plots.',
+            line,
+        ))
+    # Sub-check 2: claims in the text after a table reference vs cells.
+    claim_seen: set = set()
+    for ref in _C11_REF_RE.finditer(tex):
+        if any(start <= ref.start() < end for start, end in float_spans):
+            continue
+        tlabel = ref.group(1)
+        block = table_blocks.get(tlabel)
+        if block is None:
+            continue
+        table = _c11_parse_table(block)
+        if table is None:
+            continue
+        region_end = min(len(tex), ref.start() + 5000)
+        nxt = _C11_FLOAT_RE.search(tex, ref.end())
+        if nxt is not None:
+            region_end = min(region_end, nxt.start())
+        region = tex[ref.start():region_end]
+        findings.extend(_c11_table_claim_findings(
+            tex, tlabel, table, region, ref.start(), claim_seen))
+    return findings
+
+
+# ---------------------------------------------------------------------------
 # C8: Statistical Power (added in v0.3.0)
 # ---------------------------------------------------------------------------
 #
@@ -1851,6 +2224,7 @@ def main() -> int:
     all_findings += run_check(
         'C10', check_c10_reproducibility, tex,
         CHECKS_CONFIG.get('c10_reproducibility_claims', []) or [])
+    all_findings += run_check('C11', check_c11_numeric_consistency, tex)
 
     summary = {k: 0 for k in SEVERITY}
     for cat, _, _ in all_findings:
@@ -1867,7 +2241,7 @@ def main() -> int:
         print(f'Refs:   {len(_bib_keys(bib))} entries in {bib_path.name}')
     print()
     print('Findings by category:')
-    for cat in ('C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10'):
+    for cat in ('C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11'):
         sev = SEVERITY[cat]
         n = summary[cat]
         marker = '[OK]' if n == 0 else f'[{sev}]'

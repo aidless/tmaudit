@@ -7,8 +7,8 @@ Python 3.9+ system without any prior install.
 
 Usage:
     python _build_pyz.py
-    python tmaudit.pyz --help
-    python tmaudit.pyz verify --paper 1
+    python dist/tmaudit.pyz --help
+    python dist/tmaudit.pyz verify --paper 1
 """
 import os
 import shutil
@@ -24,7 +24,7 @@ ROOT = Path(os.environ.get('TMAUDIT_TEMPLATE_DIR',
                            str(Path(__file__).resolve().parent)))
 PKG = ROOT / 'src' / 'tmaudit'
 BUILD = ROOT / 'build_pyz'
-OUT = ROOT / 'tmaudit.pyz'
+OUT = ROOT / 'dist' / 'tmaudit.pyz'
 
 
 def _exclude_byproducts(_dir: str, names: list) -> list:
